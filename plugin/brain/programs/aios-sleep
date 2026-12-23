@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+# aios-sleep: runs the phases of the sleep cycle for one user. The same program on the computer and the server.
+#   aios-sleep status [--json]                 today's state: done, running, waiting, owned by another machine
+#   aios-sleep run [--dry-run] [--now HH:MM] [--phase NAME]
+#
+# The rules:
+#   * The phases and their times are in <brain>/system/reflex-manifest.tsv (name, from, to, period, requires, task folder).
+#   * Each phase has ONE owner: "mac" or "server", in <brain>/system/sleep-owners.json. If the file or
+#     the phase is missing, "mac" owns everything. A machine only runs phases it owns, so two machines never run the same phase.
+#   * The log <brain>/memory/short-term/nightly-pipeline-log.md is shared: start, ok, fail per phase.
+#     A start line without ok counts as running for AIOS_SLEEP_TIMEOUT minutes, after that as failed.
+#   * The phase's instruction is read from <Claude profile>/scheduled-tasks/<task folder>/SKILL.md.
+#   * If sleep has engine "v2" in <brain>/system/aios-settings.json, the night program
+#     (<brain>/.tools/aios/aios_night.py) applies instead of the phases: then only that runs, only when sleep.enabled
+#     is true, and only on the machine sleep.host points to. The old phases stand down on every machine.
+# Environment: AIOS_SLEEP_HOST (mac|server), AIOS_BRAIN, CLAUDE_CONFIG_DIR, AIOS_SLEEP_CLAUDE (path to claude),
+#        AIOS_SLEEP_CLAUDE_ARGS (extra flags), AIOS_SLEEP_TIMEOUT (minutes, default 90).
+import datetime, fcntl, json, os, re, shlex, shutil, subprocess, sys, tempfile
+
+BRAIN = os.path.realpath(os.environ.get("AIOS_BRAIN") or os.path.expanduser("~/Desktop/AI-OS"))
+HOST = os.environ.get("AIOS_SLEEP_HOST") or ("mac" if sys.platform == "darwin" else "server")
+PROFILE = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
+TIMEOUT = int(os.environ.get("AIOS_SLEEP_TIMEOUT", "90"))
+LOG = os.path.join(BRAIN, "memory", "short-term", "nightly-pipeline-log.md")
+RUNLOG = os.path.join(BRAIN, "learning", "sleep-runner.log")
+
+def settings():
+    try: return json.load(open(os.path.join(BRAIN, "system", "aios-settings.json"))).get("sleep", {})
+    except Exception: return {}
+
+def v2_plan(now):
+    """None if the old phases apply. Otherwise (action, reason) for the night program on this machine."""
+    s = settings()
+    if s.get("engine") != "v2": return None
+    night = os.path.join(BRAIN, ".tools", "aios", "aios_night.py")
+    try: st = json.load(open(os.path.join(BRAIN, ".runtime", "v2", "night", "state.json")))
+    except Exception: st = {}
+    today = datetime.date.today().isoformat()
+    if not s.get("enabled"): return ("off", "the sleep cycle is turned off")
+    if s.get("host", "server") != HOST: return ("other machine", f"owned by {s.get('host')}")
+    if not os.path.isfile(night): return ("blocked", "the night program is not installed in the brain")
+    if st.get("day") == today and st.get("result") in ("published", "blocked", "running"): return ("done" if st["result"] != "running" else "running", st["result"])
+    if not (s.get("start", "02:00") <= now <= s.get("giveup", "11:00")): return ("waiting", f"runs {s.get('start', '02:00')} to {s.get('giveup', '11:00')}")
+    return ("run", "")
+
+def claude_bin():
+    for c in (os.environ.get("AIOS_SLEEP_CLAUDE"), shutil.which("claude"), os.path.expanduser("~/.local/bin/claude")):
+        if c and os.path.exists(c): return c
+    return None
+
+def manifest():
+    rows = []
+    try: lines = open(os.path.join(BRAIN, "system", "reflex-manifest.tsv")).read().splitlines()
+    except FileNotFoundError: return rows          # a brain without the legacy phases
+    for line in lines:
+        if line.startswith("#") or not line.strip(): continue
+        p = line.rstrip("\n").split("\t")
+        if len(p) >= 6: rows.append({"name": p[0], "due": p[1], "giveup": p[2], "period": p[3], "prereq": None if p[4] == "-" else p[4], "task": p[5]})
+    return rows
+
+def owners():
+    try: return json.load(open(os.path.join(BRAIN, "system", "sleep-owners.json")))
+    except Exception: return {}
+
+def today_rows(day):
+    rows, inday = [], False
+    try: lines = open(LOG, errors="replace").read().splitlines()
+    except FileNotFoundError: lines = []
+    for l in lines:
+        if l.startswith("## "): inday = l.strip() == "## " + day; continue
+        m = re.match(r"^- (\d\d:\d\d) (?:phase|task)=(\S+) status=(\S+)", l)
+        if inday and m: rows.append({"time": m.group(1), "phase": m.group(2), "status": m.group(3), "line": l})
+    return rows
+
+def mins(t): return int(t[:2]) * 60 + int(t[3:])
+
+def state(name, rows, now, due="00:00"):
+    """done | running | failed | not run, from today's lines in the log. Lines from more than an hour
+    before the phase's start time belong to another run (e.g. meeting capture, which also runs inside phase 1)."""
+    mine = [r for r in rows if r["phase"] == name and mins(r["time"]) >= mins(due) - 60]
+    if any(r["status"] in ("ok", "done") for r in mine): return "done"
+    starts = [r for r in mine if r["status"] == "start"]
+    if starts:
+        h, m = map(int, starts[-1]["time"].split(":")); nh, nm = map(int, now.split(":"))
+        last_fail = max([i for i, r in enumerate(mine) if r["status"] == "fail"], default=-1)
+        if mine.index(starts[-1]) > last_fail:
+            return "running" if 0 <= (nh * 60 + nm) - (h * 60 + m) < TIMEOUT else "failed"
+    return "failed" if any(r["status"] == "fail" for r in mine) else "not run"
+
+def plan(now, day):
+    own, rows, out = owners(), today_rows(day), []
+    st = {p["name"]: state(p["name"], rows, now, p["due"]) for p in manifest()}
+    for p in manifest():
+        owner = own.get(p["name"], "mac")
+        s, why = st[p["name"]], ""
+        if s == "done": action = "done"
+        elif s == "running": action = "running"
+        elif owner != HOST: action, why = "other machine", f"owned by {owner}"
+        elif not (p["due"] <= now <= p["giveup"]): action, why = "waiting", f"runs {p['due']} to {p['giveup']}"
+        elif p["prereq"] and st.get(p["prereq"]) != "done": action, why = "waiting", f"requires {p['prereq']}"
+        elif not os.path.isfile(os.path.join(PROFILE, "scheduled-tasks", p["task"], "SKILL.md")): action, why = "blocked", "the instruction is missing from the profile"
+        elif sum(1 for r in rows if r["phase"] == p["name"] and r["status"] == "start" and f"host={HOST} " in r["line"]) >= 2: action, why = "blocked", "two attempts made today, waiting for a human"
+        else: action, why = "run", ("new attempt" if s == "failed" else "")
+        out.append({**p, "owner": owner, "state": s, "action": action, "why": why})
+    return out
+
+def append(line):
+    os.makedirs(os.path.dirname(LOG), exist_ok=True)
+    with open(LOG, "a") as f: f.write(line + "\n")
+
+def run_phase(p, day):
+    now = datetime.datetime.now().strftime("%H:%M")
+    if not any(l.strip() == "## " + day for l in (open(LOG, errors="replace") if os.path.exists(LOG) else [])): append("\n## " + day)
+    append(f'- {now} phase={p["name"]} status=start host={HOST} note="aios-sleep"')
+    prompt = "Follow the task instructions below.\n\n" + open(os.path.join(PROFILE, "scheduled-tasks", p["task"], "SKILL.md")).read()
+    cmd = [claude_bin(), "-p", prompt] + shlex.split(os.environ.get("AIOS_SLEEP_CLAUDE_ARGS", ""))
+    os.makedirs(os.path.dirname(RUNLOG), exist_ok=True)
+    with open(RUNLOG, "a") as log:
+        log.write(f"\n=== {day} {now} {p['name']} host={HOST}\n"); log.flush()
+        try: rc = subprocess.run(cmd, cwd=BRAIN, stdout=log, stderr=log, timeout=TIMEOUT * 60).returncode
+        except subprocess.TimeoutExpired: rc = "timeout"
+    end = datetime.datetime.now().strftime("%H:%M")
+    if state(p["name"], today_rows(day), end, p["due"]) != "done":       # the phase wrote no ok line itself
+        append(f'- {end} phase={p["name"]} status=fail host={HOST} note="aios-sleep: the phase ended without an ok line (code {rc})"')
+        return False
+    return True
+
+def decisions(day, now):
+    """The daily decision session (aios_decisions.py open) rides on the same timer. It decides for itself whether it is on,
+    whether this is its machine and whether today's session is already open. It never stops the night."""
+    p = os.path.join(BRAIN, ".tools", "aios", "aios_decisions.py")
+    if not os.path.isfile(p): return
+    try:
+        r = subprocess.run([sys.executable, p, "open"], cwd=BRAIN, capture_output=True, text=True, timeout=180,
+                           env=dict(os.environ, AIOS_BRAIN=BRAIN, AIOS_SLEEP_HOST=HOST))
+        out = (r.stdout or r.stderr).strip()
+    except Exception as e: out = f"failed: {type(e).__name__}: {e}"
+    if '"opened"' in out or '"failed"' in out or "Traceback" in out or "failed:" in out:
+        os.makedirs(os.path.dirname(RUNLOG), exist_ok=True)
+        with open(RUNLOG, "a") as log: log.write(f"\n=== {day} {now} decisions host={HOST}\n{out[:1500]}\n")
+
+def main():
+    a = sys.argv[1:]; cmd = a[0] if a else "status"
+    opt = lambda k: a[a.index(k) + 1] if k in a and a.index(k) + 1 < len(a) else None
+    now = opt("--now") or datetime.datetime.now().strftime("%H:%M")
+    day = datetime.date.today().isoformat()
+    if not os.path.isfile(os.path.join(BRAIN, "AGENTS.md")): sys.exit("the brain does not exist or is locked: " + BRAIN)
+    v2 = v2_plan(now)
+    if cmd == "run" and "--dry-run" not in a: decisions(day, now)
+    if v2 and cmd == "status":
+        if "--json" in a: print(json.dumps({"host": HOST, "day": day, "now": now, "engine": "v2", "action": v2[0], "why": v2[1]})); return
+        print(f"{day} {now}  machine: {HOST}  night program (v2): {v2[0]}{'  (' + v2[1] + ')' if v2[1] else ''}"); return
+    if v2 and cmd == "run":
+        if v2[0] != "run": print(f"night program: {v2[0]} {v2[1]}".strip()); return
+        if "--dry-run" in a: print("would run the night program"); return
+        night = os.path.join(BRAIN, ".tools", "aios", "aios_night.py")
+        os.makedirs(os.path.dirname(RUNLOG), exist_ok=True)
+        with open(RUNLOG, "a") as log:
+            log.write(f"\n=== {day} {now} night-v2 host={HOST}\n"); log.flush()
+            rc = subprocess.run([sys.executable, night, "run"], cwd=BRAIN, stdout=log, stderr=log, env=dict(os.environ, AIOS_BRAIN=BRAIN, AIOS_SLEEP_HOST=HOST)).returncode
+        print("night program done" if rc == 0 else f"night program ended with code {rc}"); return
+    if cmd == "status":
+        pl = plan(now, day)
+        if "--json" in a: print(json.dumps({"host": HOST, "day": day, "now": now, "claude": bool(claude_bin()), "phases": pl})); return
+        print(f"{day} {now}  machine: {HOST}  claude: {'found' if claude_bin() else 'MISSING'}")
+        for p in pl: print(f"  {p['name']:<16} owner {p['owner']:<7} {p['state']:<11} -> {p['action']}{'  (' + p['why'] + ')' if p['why'] else ''}")
+        return
+    if cmd == "run":
+        dry, only = "--dry-run" in a, opt("--phase")
+        lock = open(os.path.join(tempfile.gettempdir(), f"aios-sleep-{os.getuid()}.lock"), "w")
+        try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError: print("another run is in progress"); return
+        if not claude_bin(): sys.exit("claude not found")
+        ran = 0
+        while True:                                       # one phase at a time, so the next phase sees the previous one's ok line
+            nxt = [p for p in plan(opt("--now") or datetime.datetime.now().strftime("%H:%M"), day) if p["action"] == "run" and (not only or p["name"] == only)]
+            if not nxt or ran >= 6: break
+            p = nxt[0]; ran += 1
+            if dry:
+                print(f"would run {p['name']} ({p['task']})")
+                rest = [q["name"] for q in nxt[1:]]
+                if rest: print("possible after that:", ", ".join(rest))
+                break
+            print(f"running {p['name']} …", flush=True)
+            if not run_phase(p, day): print(f"{p['name']} failed, stopping"); break
+        if not ran: print("nothing to run")
+        return
+    sys.exit("unknown command")
+
+if __name__ == "__main__":
+    main()

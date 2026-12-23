@@ -1,0 +1,9 @@
+{
+  "enabled": true,
+  "semantic_backend": "claude-cli",
+  "model": "haiku",
+  "excluded_paths": [
+    "private"
+  ],
+  "version": 3
+}

@@ -1,14 +1,2 @@
-node_modules/
-.next/
 .DS_Store
-.env
-.env.local
-.aios-license
-.data/
-*.log
-
-# Personal / not for commit
-docs/pitch.md
-docs/pitch-strategy.md
-docs/pitch-deck/
-docs/demo-video/
+__pycache__/

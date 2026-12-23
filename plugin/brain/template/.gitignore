@@ -1,0 +1,10 @@
+private/
+.runtime/
+.DS_Store
+.env
+*.key
+*.pem
+/CompanyOS
+/Linked
+memory/short-term/transcripts/
+__pycache__/

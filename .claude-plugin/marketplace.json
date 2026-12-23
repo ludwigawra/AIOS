@@ -1,27 +1,22 @@
 {
-  "name": "aios",
+  "name": "aios-system",
   "owner": {
-    "name": "AI-OS"
+    "name": "AIOS"
   },
   "plugins": [
     {
-      "name": "aios",
+      "name": "aios-brain",
       "source": "./plugin",
-      "description": "Your second brain for Claude Code — persistent memory, learned patterns, and skills that improve over time.",
-      "version": "0.1.0",
+      "description": "A memory for Claude Code in a folder on your own computer: every conversation is saved, and a nightly run turns them into notes.",
+      "version": "0.6.5",
       "author": {
-        "name": "AI-OS"
+        "name": "AIOS"
       },
       "license": "MIT",
-      "homepage": "https://github.com/ludwigawra/AIOS",
-      "keywords": [
-        "memory",
-        "second-brain",
-        "productivity",
-        "knowledge-management",
-        "personal-os"
-      ],
-      "category": "productivity"
+      "homepage": "https://github.com/ludwigawra/AIOS"
     }
-  ]
+  ],
+  "metadata": {
+    "description": "The AIOS plugin for Claude Code."
+  }
 }
