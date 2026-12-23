@@ -42,6 +42,7 @@ Then start a new session and write `/aios-brain:start`. Claude tells you what it
 ## Good to know
 
 - The folder stays on your computer. Claude reads it like any other file you work with, and the nightly run sends the day's conversations to Claude on your own account, which counts against your usage.
+- So that a night does not stop to ask, the setup adds three lines to the allowed list in `~/.claude/settings.json`: the night's own program, and reading and writing its question files. `night off` takes them away.
 - The first read-in takes only the sources you said yes to. They can include `~/.claude/CLAUDE.md` and the notes Claude keeps about your projects.
 - What you write in Claude Code is saved as it is. Known patterns for passwords and keys are masked before the nightly run reads them, but do not count on every secret being caught.
 - `private/` is never searched, indexed or summarized.

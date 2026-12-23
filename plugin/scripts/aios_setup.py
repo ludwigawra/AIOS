@@ -138,6 +138,20 @@ def permissions(brain):
     new = [r for r in ('Bash(python3 .tools/aios/aios_turn.py)', 'Bash(python3 .tools/aios/aios_mem.py search:*)', 'Read(/.runtime/v2/ask/**)', 'Edit(/.runtime/v2/ask/**)') if r not in allow]
     if new: allow += new; write(path, json.dumps(s, indent=2, ensure_ascii=False) + '\n')
 
+def night_rules(brain):
+    """The same three things, written so that they hold in any folder: the scheduled task gets the folder its session happened to stand in."""
+    b = brain.as_posix()
+    return [f'Bash(python3 {b}/.tools/aios/aios_turn.py)', f'Read(/{b}/.runtime/v2/ask/**)', f'Edit(/{b}/.runtime/v2/ask/**)']
+
+def allow_night(brain, on=True):
+    path = config_dir() / 'settings.json'; s = read_json(path, {} if not path.exists() else None)
+    if not isinstance(s, dict): return f'{path} cannot be read. Nothing was changed.'
+    p = s.get('permissions') if isinstance(s.get('permissions'), dict) else {}
+    have = p.get('allow') if isinstance(p.get('allow'), list) else []
+    rules = night_rules(brain); new = have + [r for r in rules if r not in have] if on else [r for r in have if r not in rules]
+    if new != have: s['permissions'] = dict(p, allow=new); write(path, json.dumps(s, indent=2, ensure_ascii=False) + '\n')
+    return ''
+
 def put_programs(brain):
     dst = brain / '.tools/aios'; dst.mkdir(parents=True, exist_ok=True)
     for f in sorted((PAYLOAD / 'programs').iterdir()):
@@ -200,10 +214,12 @@ def night(action, terminal=False):
         rc = subprocess.run([python(), str(night_py(brain)), 'run', '--force'], cwd=str(brain), env=benv(brain)).returncode
         sys.exit(rc)
     if not (brain / MARK).is_file(): sys.exit('this AIOS folder was made by the app or a server, which runs the night itself. Nothing was changed.')
+    if action == 'allow':
+        err = allow_night(brain); print(err or 'the nightly run may run its own program and read and write its own question files, in any folder: ' + ', '.join(night_rules(brain))); sys.exit(1 if err else 0)
     path = brain / 'system/aios-settings.json'; s = read_json(path, None)
     if not isinstance(s, dict): sys.exit(f'{path} cannot be read. Nothing was changed.')
     if action == 'off':
-        err = schedule_off(); s.setdefault('sleep', {})['enabled'] = False; write(path, json.dumps(s, indent=2, ensure_ascii=False) + '\n')
+        err = schedule_off(); allow_night(brain, False); s.setdefault('sleep', {})['enabled'] = False; write(path, json.dumps(s, indent=2, ensure_ascii=False) + '\n')
         print(err or 'the nightly run is off'); sys.exit(1 if err else 0)
     rc, out, err = run([python(), night_py(brain), 'setup'], timeout=180, env=benv(brain))
     if rc: sys.exit(f'the night program could not be prepared: {err or out}')
@@ -310,7 +326,7 @@ def main():
     p = sub.add_parser('check'); p.add_argument('--json', action='store_true'); p.add_argument('--deep', action='store_true')
     p = sub.add_parser('setup'); p.add_argument('--name', required=True); p.add_argument('--dir')
     sub.add_parser('update')
-    p = sub.add_parser('night'); p.add_argument('action', choices=('on', 'off', 'run', 'status')); p.add_argument('--terminal', action='store_true')
+    p = sub.add_parser('night'); p.add_argument('action', choices=('on', 'off', 'allow', 'run', 'status')); p.add_argument('--terminal', action='store_true')
     a = ap.parse_args()
     if a.cmd == 'check':
         rows = check(a.deep); print(json.dumps(rows, ensure_ascii=False, indent=1)) if a.json else show(rows)

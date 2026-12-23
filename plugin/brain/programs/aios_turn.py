@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """aios_turn.py: one turn of the nightly run, when a Claude session does the thinking (a scheduled task in the Claude app).
 
-    python3 .tools/aios/aios_turn.py          the nightly run. Run it in the AIOS folder, again and again, until it says DONE
+    python3 .tools/aios/aios_turn.py          the nightly run. Run it again and again, until it says DONE
     python3 .tools/aios/aios_turn.py read-in  the same way for the first read-in (aios_onboard.py)
 
 The night program runs in the background and puts each question in a file. This program waits for the next question and
@@ -45,7 +45,9 @@ def main():
         running = alive(pid)             # read before the question, so a last question is not missed
         q = question()
         if running and q:
-            print(f'QUESTION {q.relative_to(BRAIN)}\nANSWER   {q.relative_to(BRAIN).as_posix().replace("/q-", "/a-")}'); return
+            # The task may stand in any folder: outside the AIOS folder the paths are given in full.
+            shown = q.relative_to(BRAIN) if Path.cwd().resolve() == BRAIN.resolve() else q
+            print(f'QUESTION {shown}\nANSWER   {shown.with_name(shown.name.replace("q-", "a-", 1)).as_posix()}'); return
         if not running:
             print('DONE ' + ' '.join(out.read_text(errors='replace').split())[-300:])
             if read_in: return

@@ -344,18 +344,18 @@ def run(mem, source=None, days=90, dry=False):
         save(mem, st)
         return st
 
-def answer(mem, qid, text='', skip=False):
-    """The only path that writes by: owner."""
+def answer(mem, qid, text='', skip=False, found=''):
+    """The only path that writes by: owner. With found, the answer was read in a source and not given by the owner: it is written as that."""
     st = load(mem)
     q = next((x for x in st['questions'] if x.get('id') == qid), None)
     if not q: return {'error': f'no question with id {qid}'}
     if skip: q['skipped'] = today()
     else:
         if not clean(text): return {'error': 'empty answer'}
-        q.update(answer=text.strip(), answered=today()); q.pop('skipped', None)
+        q.update(answer=text.strip(), answered=today(), **({'found': clean(found, 200)} if clean(found) else {})); q.pop('skipped', None)
         target = valid_target(mem, q.get('target'))
         if not target or (target != ABOUT and not (mem.root / target).is_file()): target = ABOUT
-        line = f"- {today()} | {clean(q['question'], 200)} Answer: {clean(text, 600)} | source: onboarding:{qid} | by: owner | status: active"
+        line = f"- {today()} | {clean(q['question'], 200)} Answer: {clean(text, 600)} | source: {clean(found, 200).replace('|', '/') or 'onboarding:' + qid} | by: {'document' if clean(found) else 'owner'} | status: active"
         add_rows(mem.root / target, 'Log', [line], page_head('About me', 'reference'))
         q['written'] = target
     if st['state'] in ('questions', 'done'): st['state'] = 'questions' if open_questions(st) else 'done'
@@ -395,7 +395,7 @@ def main(argv=None):
             for s in out['steps']: print(f"  {s['status']:<7} {s['name']}  {s.get('note', '')}")
             print(f"state: {out['state']}, {len(open_questions(out))} unanswered questions")
     elif cmd == 'answer':
-        out = answer(mem, opt('--id', ''), opt('--text', ''), skip='--skip' in a)
+        out = answer(mem, opt('--id', ''), opt('--text', ''), skip='--skip' in a, found=opt('--found', '') or '')
         if out.get('error'): sys.exit(out['error'])
         print(json.dumps(out, ensure_ascii=False) if as_json else f"state: {out['state']}, {len(open_questions(out))} unanswered questions")
     else:
