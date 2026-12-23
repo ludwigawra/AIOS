@@ -12,7 +12,11 @@ It is plain text files. There is no server and no account other than your Claude
 
 You need a Mac or Linux computer, a Claude subscription, git and Python 3.9 or later. On a Mac, `xcode-select --install` gives you both.
 
-**In the Claude app** (Code, a local session), ask Claude:
+**On a Mac, let Claude do all of it.** In the Claude app, start a new session under Code with Local chosen, and write:
+
+> Set up AIOS from github.com/ludwigawra/AIOS. Follow SETUP.md there to the end, without asking me anything. You may read my earlier Claude conversations and everything I have connected, add the plugin and its permissions to my Claude settings, and create the nightly task.
+
+**Or step by step in the Claude app** (Code, a local session), ask Claude:
 
 > Add the plugin marketplace ludwigawra/AIOS to my Claude settings and turn on the plugin aios-brain@aios-system.
 
