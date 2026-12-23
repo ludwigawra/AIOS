@@ -1,6 +1,6 @@
 {
   "name": "aios-brain",
-  "version": "0.6.6",
+  "version": "0.7.0",
   "description": "A memory for Claude Code in a folder on your own computer: every conversation is saved, and a nightly run turns them into notes.",
   "author": {
     "name": "AIOS"

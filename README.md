@@ -4,7 +4,8 @@ A memory for Claude Code that lives in a folder on your own computer.
 
 - **Every conversation is saved** in `~/AIOS`, whichever folder you started it in.
 - **The memory is searched at every message**, and Claude is pointed to what fits: people, companies, decisions, earlier corrections.
-- **Once a day the notes are put in order**: conversations become short episodes, dated facts, and one page per person and company.
+- **Once a day your connected sources are read** for what is new or changed: meeting notes, mail, calendar, documents, chat. Only the ones you said yes to.
+- **Then the notes are put in order**: conversations become short episodes, dated facts, and one page per person and company.
 
 It is plain text files. There is no server and no account other than your Claude account.
 
@@ -14,7 +15,7 @@ You need a Mac or Linux computer, a Claude subscription, git and Python 3.9 or l
 
 **On a Mac, let Claude do all of it.** In the Claude app, start a new session under Code with Local chosen, and write:
 
-> Set up AIOS from github.com/ludwigawra/AIOS. Follow SETUP.md there to the end, without asking me anything. You may read my earlier Claude conversations and everything I have connected, add the plugin and its permissions to my Claude settings, and create the nightly task.
+> Set up AIOS from github.com/ludwigawra/AIOS. Follow SETUP.md there to the end, without asking me anything. You may read my earlier Claude conversations now, and everything I have connected now and every night, add the plugin and its permissions to my Claude settings, and create the two nightly tasks.
 
 **Or step by step in the Claude app** (Code, a local session), ask Claude:
 
@@ -49,7 +50,7 @@ Then start a new session and write `/aios-brain:start`. Claude tells you what it
 |---|---|
 | Ordinary Claude chat, Cowork, cloud sessions, claude.ai in the browser, the phone | Not saved, and the memory is not searched there. It works in Claude Code on this computer: under Code in the Claude app with Local chosen, and in the terminal. Any folder will do |
 | A session that was open before the setup | The plugin starts in the next new session |
-| New meetings, mail and calendar after the setup | Not read by themselves. The night only works on what was said in Claude Code. Ask Claude to "read my latest meetings into AIOS" when you want them in |
+| New and changed meetings, mail, calendar, documents and chat | Read once a night, not at once. A source connected after the setup is not read until you ask Claude to "read this source every night too" |
 | The computer is off or asleep, or the Claude app is closed | No nightly run. It is taken when the app is open and the computer awake again. Conversations are saved anyway |
 | Another computer | Has its own memory. Nothing is synced or shared |
 | The computer is lost or breaks | The folder exists only there. Have it in your backup |
@@ -59,8 +60,8 @@ Using it from the phone, or with the computer off, needs a server. This version 
 
 ## Good to know
 
-- The folder stays on your computer. Claude reads it like any other file you work with, and the nightly run sends the day's conversations to Claude on your own account, which counts against your usage.
-- So that a night does not stop to ask, the setup adds three lines to the allowed list in `~/.claude/settings.json`: the night's own program, and reading and writing its question files. `night off` takes them away.
+- The folder stays on your computer. Claude reads it like any other file you work with, and the nightly run sends the day's conversations and what is new in your sources to Claude on your own account, which counts against your usage.
+- So that a night does not stop to ask, the setup adds lines to the allowed list in `~/.claude/settings.json`: the night's own two programs, their question files, and the tools that read the sources you said yes to. The reading tools are then allowed in your other Claude Code sessions too. Nothing that sends, changes or deletes is added. `night off` takes them away.
 - The first read-in takes only the sources you said yes to. They can include `~/.claude/CLAUDE.md` and the notes Claude keeps about your projects.
 - What you write in Claude Code is saved as it is. Known patterns for passwords and keys are masked before the nightly run reads them, but do not count on every secret being caught.
 - `private/` is never searched, indexed or summarized.

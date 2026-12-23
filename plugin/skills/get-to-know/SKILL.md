@@ -18,6 +18,8 @@ Work in the AIOS folder (`~/AIOS`), and run the commands from it.
    - **Chat** (Slack and the like): the last 90 days, their own messages and the threads around them.
 
    A source that does not answer, or needs a sign-in, is left out and named at the end. Do not wait for it.
+
+   **Then set each source you could read to be read every night**, so that the memory keeps up with new meetings, mails and changes: the `add` line under "Which sources" in the skill `aios-brain:night`, one per source, and then `night allow` once. Leave out a source the person only wanted read this time.
 5. **Make the pages.** Run `python3 .tools/aios/aios_turn.py read-in`. It gives you a question and says where the answer goes: `QUESTION <file>`, `ANSWER <file>`. Read the whole question, in parts if it is long, write only what it asks for to the answer file with the Write tool, and run the command again until it says `DONE`.
 6. **Answer what was unclear yourself.** The read-in saves questions: `python3 .tools/aios/aios_onboard.py status` lists them. Go through every one and look for the answer in the sources you may read. Found it: `python3 .tools/aios/aios_onboard.py answer --id q1 --text "..." --found "<source, date>"`. `--found` says that the answer was read and not given by the person, so never leave it out for something they did not say. Not found, or only a guess: leave the question open.
 7. **Write who they are.** In `system/context/about-me.md`, under the heading `## Summary` right after the title: name, role, what they work on, who matters, how they want answers. At most fifteen lines, only what they said or what the sources show. Leave the rows under Log and Hypotheses as they are. Every later session gets the summary at the start.

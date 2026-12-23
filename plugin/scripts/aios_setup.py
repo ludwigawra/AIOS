@@ -25,6 +25,7 @@ HOST = 'mac' if MAC else 'server'              # the names the night program use
 MARK = '.tools/aios/INSTALLED_BY_PLUGIN'       # holds the version; only folders with this file are updated from here
 LABEL = 'io.aios.night'
 TASK = 'aios-night'                            # the scheduled task in the Claude app
+FETCH = 'aios-sources'                         # the one before it, which reads the connected sources
 CRON = '# aios-night'
 MIN_PY = (3, 9)
 
@@ -125,10 +126,10 @@ def schedule_loaded():
     return any(l.endswith(CRON) for l in run(['crontab', '-l'])[1].splitlines())
 
 # ------------------------------------------------------------ setup
-def task_file():
+def task_file(name=TASK):
     """The app names the task aios-night-2 when the name is taken."""
     d = config_dir() / 'scheduled-tasks'
-    return next(iter(sorted(d.glob(TASK + '*/SKILL.md'))), d / TASK / 'SKILL.md')
+    return next(iter(sorted(d.glob(name + '*/SKILL.md'))), d / name / 'SKILL.md')
 
 def permissions(brain):
     """What the scheduled task may do without asking, in this folder only: one program, and its question and answer files."""
@@ -143,12 +144,22 @@ def night_rules(brain):
     b = brain.as_posix()
     return [f'Bash(python3 {b}/.tools/aios/aios_turn.py)', f'Read(/{b}/.runtime/v2/ask/**)', f'Edit(/{b}/.runtime/v2/ask/**)']
 
+def source_rules(brain):
+    """For the daily fetch: its program, its files, and the reading tools of the sources that were added, by their full names.
+    Returns the rules to have, and those of sources that were taken away."""
+    b, c = brain.as_posix(), read_json(brain / 'system/night-sources.json', {})
+    on = [t for s in c.values() if s.get('on') for t in s.get('tools') or []]
+    gone = [t for s in c.values() for t in (s.get('dropped') or []) + ([] if s.get('on') else s.get('tools') or [])]
+    own = [f'Bash(python3 {b}/.tools/aios/aios_sources.py)', f'Read(/{b}/.runtime/v2/fetch/**)', f'Edit(/{b}/.runtime/v2/fetch/**)']
+    return (own + on if on else []), [r for r in gone + ([] if on else own) if r not in on]
+
 def allow_night(brain, on=True):
     path = config_dir() / 'settings.json'; s = read_json(path, {} if not path.exists() else None)
     if not isinstance(s, dict): return f'{path} cannot be read. Nothing was changed.'
     p = s.get('permissions') if isinstance(s.get('permissions'), dict) else {}
     have = p.get('allow') if isinstance(p.get('allow'), list) else []
-    rules = night_rules(brain); new = have + [r for r in rules if r not in have] if on else [r for r in have if r not in rules]
+    more, gone = source_rules(brain); rules = night_rules(brain) + more
+    new = [r for r in have if r not in gone] + [r for r in dict.fromkeys(rules) if r not in have] if on else [r for r in have if r not in rules + gone]
     if new != have: s['permissions'] = dict(p, allow=new); write(path, json.dumps(s, indent=2, ensure_ascii=False) + '\n')
     return ''
 
@@ -208,14 +219,14 @@ def night(action, terminal=False):
     if not brain or not night_py(brain).is_file(): sys.exit('no AIOS folder with the night program. Run setup first.')
     if action == 'status':
         rc, out, err = run([python(), night_py(brain), 'status'], env=benv(brain))
-        print(out or err); print('schedule: ' + ('on' if schedule_loaded() else 'off')); return
+        print(out or err); print(run([python(), brain / '.tools/aios/aios_sources.py', 'list'], env=benv(brain))[1]); print('schedule: ' + ('on' if schedule_loaded() else 'off')); return
     if action == 'run':
         if not claude_bin(): sys.exit('without the claude command a session does the run: follow "Do the run" in the skill night')
         rc = subprocess.run([python(), str(night_py(brain)), 'run', '--force'], cwd=str(brain), env=benv(brain)).returncode
         sys.exit(rc)
     if not (brain / MARK).is_file(): sys.exit('this AIOS folder was made by the app or a server, which runs the night itself. Nothing was changed.')
     if action == 'allow':
-        err = allow_night(brain); print(err or 'the nightly run may run its own program and read and write its own question files, in any folder: ' + ', '.join(night_rules(brain))); sys.exit(1 if err else 0)
+        err = allow_night(brain); print(err or 'allowed without asking, in any folder: ' + ', '.join(night_rules(brain) + source_rules(brain)[0])); sys.exit(1 if err else 0)
     path = brain / 'system/aios-settings.json'; s = read_json(path, None)
     if not isinstance(s, dict): sys.exit(f'{path} cannot be read. Nothing was changed.')
     if action == 'off':
@@ -306,6 +317,17 @@ def check(deep=False):
     loaded = schedule_loaded() if terminal else task_file().is_file()
     add('night', on and loaded, 'the nightly run is on and scheduled' if on and loaded else 'the nightly run is not on' if not on else 'the nightly run is on but not scheduled', 'claude',
         f'{me} night on' + (' --terminal' if terminal else '') if not on or terminal else f'make the scheduled task {TASK} in the Claude app: see "Schedule it" in the skill night')
+    if on and not terminal:
+        rc, out, _ = run([python(), brain / '.tools/aios/aios_sources.py', 'list', '--json'], env=benv(brain))
+        try: src = json.loads(out)
+        except ValueError: src = []
+        if not src: rows.append({'id': 'sources', 'ok': True, 'text': 'no connected sources are read at night, only the conversations'})
+        else:
+            made = task_file(FETCH).is_file()
+            add('sources', made, f"{len(src)} sources are read every night: " + ', '.join(x['label'] for x in src) if made else 'there are sources to read at night, but no scheduled task for it', 'claude', f'make the scheduled task {FETCH} in the Claude app: see "Schedule it" in the skill night')
+            for x in src:
+                late = x['read'] and (dt.date.today() - dt.date.fromisoformat(x['read'])).days > 3
+                add('source-' + x['name'], x['ok'] and not late, f"{x['label']}: {x['note']}" + (f" (last read {x['read']})" if x['read'] else ''), 'claude', 'do the daily fetch once with the skill night. If it needs a sign-in, the person does that in the Claude app under Connectors')
     if on:
         rc, out, err = run([python(), night_py(brain), 'preflight'], env=dict(benv(brain), **({} if terminal else {'AIOS_MODEL_DIR': 'session'})))
         add('night-ready', rc == 0, 'the night program has what it needs' if rc == 0 else f'the night program: {out or err}', 'claude', f'{me} night on')
