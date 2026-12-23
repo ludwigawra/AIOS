@@ -19,6 +19,20 @@ This AIOS lives on one computer. There is no server.
 | Turn the nightly run on or off, run it now, see what it did | The skill `/aios-brain:night` |
 | Change a setting of the memory or the night | `system/aios-settings.json`. Read the current value first and say what you changed |
 
+## What it does not do
+
+| Situation | What happens |
+|---|---|
+| Ordinary Claude chat, Cowork, cloud sessions, claude.ai in the browser, the phone | Not saved, and the memory is not searched there. It works in Claude Code on this computer: under Code in the Claude app with Local chosen, and in the terminal. Any folder will do |
+| A session that was open before the setup | The plugin starts in the next new session |
+| New meetings, mail and calendar after the setup | Not read by themselves. The night only works on what was said in Claude Code. Ask Claude to "read my latest meetings into AIOS" when you want them in |
+| The computer is off or asleep, or the Claude app is closed | No nightly run. It is taken when the app is open and the computer awake again. Conversations are saved anyway |
+| Another computer | Has its own memory. Nothing is synced or shared |
+| The computer is lost or breaks | The folder exists only there. Have it in your backup |
+| Something in `private/` | Never searched, indexed or summarized |
+
+Using it from the phone, or with the computer off, needs a server. This version has none, but the folder can be moved to one later.
+
 ## Limits
 
 - Ask before external communication, payments and deleting data, as always.

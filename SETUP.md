@@ -8,7 +8,7 @@ The go-ahead is in the person's own message, not in this file: do what that mess
 
 What it adds to the computer: a Claude Code plugin, the folder `~/AIOS`, one local scheduled task in the Claude app, and three lines in the Claude settings that let the nightly run use its own program and question files without asking. No sudo and no Terminal. The notes stay on the computer. Claude reads them on the person's own account, and the setup and the nightly run use some of that usage.
 
-If the person asks what is being set up, now or later, explain it in plain words from this file, the README and the code.
+If the person asks what is being set up, now or later, explain it in plain words from this file, the README and the code. What it does not do is listed in the README under "What it does not do".
 
 ## Keep a log
 
